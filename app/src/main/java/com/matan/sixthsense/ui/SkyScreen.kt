@@ -155,7 +155,7 @@ fun BoxScope.SkyScreen(a: MainActivity) {
     val dots = remember(slow) { sky.dots }
     val pick = dots.firstOrNull { it.sat.id == selected }
     val nextPass = remember(slow) { sky.issPasses.firstOrNull { it.endMs > System.currentTimeMillis() } }
-    val nextSeen = remember(slow) { sky.issPasses.firstOrNull { it.visible && it.endMs > System.currentTimeMillis() } }
+    val nextSeen = remember(slow) { sky.issPasses.firstOrNull { it.visible && it.maxEl >= 15 && it.endMs > System.currentTimeMillis() } }
     Readout("${dots.size}", "לוויינים מעליך עכשיו",
         when {
             sky.loading -> "מוריד מסלולים מעודכנים…"

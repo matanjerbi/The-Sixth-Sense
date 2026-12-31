@@ -37,13 +37,16 @@ interface ArLayer {
     val dim: Float
     /** Phone sensor pose in the room; called once per frame while tracking. */
     fun sample(sensor: Pose, camera: Pose, tSec: Float)
+    /** Fills the layer with made-up measurements. */
+    fun demo()
     /** sprites: x y z size r g b a. strips: x y z r g b a edge (triangles). */
     fun draw(sprites: Mesh, strips: Mesh, cam: FloatArray, tSec: Float)
 }
 
 enum class ArState { STARTING, SEARCHING, TRACKING, UNSUPPORTED, NEEDS_INSTALL }
 
-class ArStage(private val act: Activity, private val layer: ArLayer) : GLSurfaceView.Renderer {
+/** demo: draws made-up measurements with a fixed camera, to check the picture where AR can't run. */
+class ArStage(private val act: Activity, private val layer: ArLayer, private val demo: Boolean = false) : GLSurfaceView.Renderer {
     @Volatile var state = ArState.STARTING
         private set
     val view = GLSurfaceView(act).apply {
@@ -78,6 +81,7 @@ class ArStage(private val act: Activity, private val layer: ArLayer) : GLSurface
     /** Opens the camera for AR, retrying while the previous layer is still letting go of it. */
     fun start(tries: Int = 0) {
         if (closed || running) return
+        if (demo) { state = ArState.TRACKING; return }
         try {
             val a = ArCoreApk.getInstance().checkAvailability(act)
             if (a.isTransient) { if (tries < 40) ui.postDelayed({ start(tries + 1) }, 250) else state = ArState.UNSUPPORTED; return }
@@ -105,7 +109,7 @@ class ArStage(private val act: Activity, private val layer: ArLayer) : GLSurface
             running = true
             view.onResume()
         } catch (e: Exception) {
-            Log.w("SENSE", "ar start: $e")
+            if (tries == 0) Log.w("SENSE", "ar start", e)
             if (tries < 20) ui.postDelayed({ start(tries + 1) }, 250) else state = ArState.UNSUPPORTED
         }
     }
@@ -138,6 +142,7 @@ class ArStage(private val act: Activity, private val layer: ArLayer) : GLSurface
     override fun onDrawFrame(gl: GL10?) {
         GLES20.glClearColor(0.04f, 0.05f, 0.05f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        if (demo) { drawDemo(); return }
         val s = session ?: return
         if (!running) return
         try {
@@ -162,13 +167,28 @@ class ArStage(private val act: Activity, private val layer: ArLayer) : GLSurface
             val t = (System.nanoTime() - t0) / 1e9f
             layer.sample(f.androidSensorPose, cam.pose, t)
             cam.getViewMatrix(mv, 0); cam.getProjectionMatrix(pr, 0, 0.03f, 60f)
-            sprites.clear(); strips.clear()
-            layer.draw(sprites, strips, cam.pose.translation, t)
-            GLES20.glEnable(GLES20.GL_BLEND)
-            GLES20.glBlendFunc(GLES20.GL_ONE, if (layer.additive) GLES20.GL_ONE else GLES20.GL_ONE_MINUS_SRC_ALPHA)
-            draw(pStrip, strips, GLES20.GL_TRIANGLES)
-            draw(pSprite, sprites, GLES20.GL_POINTS)
+            drawLayer(cam.pose.translation, t)
         } catch (e: Exception) { Log.w("SENSE", "ar frame: $e") }
+    }
+
+    private fun drawLayer(eye: FloatArray, t: Float) {
+        sprites.clear(); strips.clear()
+        layer.draw(sprites, strips, eye, t)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_ONE, if (layer.additive) GLES20.GL_ONE else GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        draw(pStrip, strips, GLES20.GL_TRIANGLES)
+        draw(pSprite, sprites, GLES20.GL_POINTS)
+    }
+
+    private var fed = false
+    private fun drawDemo() {
+        val t = (System.nanoTime() - t0) / 1e9f
+        if (!fed) { fed = true; layer.demo() }
+        val room = if (layer.additive) 0.45f else 2.6f
+        val eye = floatArrayOf(room * 0.35f, room * 0.3f, room)
+        android.opengl.Matrix.setLookAtM(mv, 0, eye[0], eye[1], eye[2], 0f, 0f, 0f, 0f, 1f, 0f)
+        android.opengl.Matrix.perspectiveM(pr, 0, 65f, w.toFloat() / h, 0.03f, 60f)
+        drawLayer(eye, t)
     }
 
     private fun draw(p: Int, m: Mesh, kind: Int) {

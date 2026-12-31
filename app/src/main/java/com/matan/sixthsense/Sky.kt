@@ -198,7 +198,7 @@ object Alerts {
         val now = System.currentTimeMillis()
         val iss = Orbits.load(c, SatGroup.STATIONS).firstOrNull { it.id == ISS }
         val o = Observer(sp.getFloat("lat", 32.08f).toDouble(), sp.getFloat("lon", 34.83f).toDouble(), 30.0)
-        val p = iss?.let { s -> Astro.passes(s, o, now, 72).firstOrNull { it.visible && it.maxEl >= 20 && it.startMs - LEAD > now + 1000 } }
+        val p = iss?.let { s -> Astro.passes(s, o, now, 72).firstOrNull { it.visible && it.maxEl >= 15 && it.startMs - LEAD > now + 1000 } }
         // The orbit changes a little every day, so recheck at least daily until the pass is near
         if (p != null && p.startMs - now < 24 * 3600000L) set(am, p.startMs - LEAD, intent(c, p.startMs, p.startAz.toInt(), p.maxEl.toInt()))
         else set(am, now + 20 * 3600000L, intent(c, 0, 0, 0))

@@ -104,12 +104,12 @@ fun BoxScope.MotionScreen(a: MainActivity) {
 /** Shared frame of both room layers: AR when possible, a gauge otherwise. */
 @Composable
 private fun BoxScope.ArFrame(a: MainActivity, layer: ArLayer, s: Sense): ArState {
-    val stage = remember { ArStage(a, layer) }
+    val stage = remember { ArStage(a, layer, a.intent.getBooleanExtra("demo", false)) }
     OnLife({ stage.start() }, { stage.pause() }, { stage.close() })
     val slow by slowClock()
     val st = remember(slow) { stage.state }
     if (st == ArState.UNSUPPORTED || st == ArState.NEEDS_INSTALL) CameraBack(Modifier.fillMaxSize())
-    AndroidView({ stage.view }, Modifier.fillMaxSize().then(if (st == ArState.UNSUPPORTED || st == ArState.NEEDS_INSTALL) Modifier.size(1.dp) else Modifier))
+    else AndroidView({ stage.view }, Modifier.fillMaxSize())
     if (st == ArState.NEEDS_INSTALL) Hint("כדי לצייר בתוך החדר צריך את Google Play Services for AR, רכיב חינמי של גוגל.", "התקן", s.color) { stage.install() }
     return st
 }

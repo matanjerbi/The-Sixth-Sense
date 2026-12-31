@@ -56,6 +56,17 @@ class MagnetLayer(private val sensors: Sensors) : ArLayer {
         }
     }
 
+    override fun demo() {
+        zeroing = false
+        val rnd = java.util.Random(4)
+        repeat(700) {
+            val p = FloatArray(3) { (rnd.nextFloat() - 0.5f) * 0.26f }
+            val d = sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2])
+            if (d > 0.035f) lines.add(p, FloatArray(3) { k -> (3 * p[1] * p[k] / (d * d) - if (k == 1) 1f else 0f) * 0.02f / (d * d * d) })
+        }
+        poly = lines.build(6f)
+    }
+
     /** Reading without AR: compares the field's size only. */
     fun sampleFlat() {
         val b = sensors.magnetic ?: return
@@ -154,6 +165,14 @@ class WifiLayer(ctx: Context) : ArLayer {
             bestDistance = dist(best, p); worstDistance = dist(worst, p)
         }
         cells = list.size
+    }
+
+    override fun demo() {
+        for (i in 0 until 60) {
+            val x = (i % 10 - 4.5f) * 0.34f; val z = -(i / 10) * 0.4f + 0.5f
+            list.add(Cell(x, 0.05f * sin(i * 1.3f), z, -42f - 9f * sqrt((x + 1.4f) * (x + 1.4f) + (z + 0.5f) * (z + 0.5f)) * 1.4f, 0f))
+        }
+        cells = list.size; rssi = -58
     }
 
     private fun dist(c: Cell, p: FloatArray) = sqrt((c.x - p[0]).pow(2) + (c.y - p[1]).pow(2) + (c.z - p[2]).pow(2))
