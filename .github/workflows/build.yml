@@ -1,0 +1,68 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Bundle a starting copy of the orbits
+        run: |
+          mkdir -p app/src/main/assets/orbits
+          for g in stations visual gps-ops; do
+            curl -sfL -m 40 -A "SixthSense-build/1.0" "https://celestrak.org/NORAD/elements/gp.php?GROUP=$g&FORMAT=csv" -o o.csv && head -1 o.csv | grep -q ^OBJECT_NAME && mv o.csv app/src/main/assets/orbits/$g.csv || echo "::warning::no orbits for $g"
+          done; wc -l app/src/main/assets/orbits/* || true
+      - run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+      - run: cp app/build/outputs/apk/release/app-release.apk SixthSense.apk && ls -la SixthSense.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: SixthSense.apk }
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          URL=$(curl -sL -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/google-ar/arcore-android-sdk/releases?per_page=15 | grep -o 'https://[^"]*x86_for_emulator.apk' | head -1); echo "$URL"; [ -n "$URL" ] && curl -sfL -o arcore.apk "$URL" || true
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back virtualscene -camera-front emulated
+          script: bash .github/smoke.sh
+      - name: Keep the screenshots on a side branch
+        if: always()
+        run: |
+          mkdir -p smoke && cd smoke && git init -qb ci-screens && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit --allow-empty -qm "run ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-screens
+  release:
+    needs: smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: apk }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: חוש שישי 1.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          body: "להתקנה: הורד את SixthSense.apk ופתח אותו בטלפון."
+          files: SixthSense.apk
+          make_latest: true
